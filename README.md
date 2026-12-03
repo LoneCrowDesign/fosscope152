@@ -2,6 +2,10 @@
 
 Turn your $30 scope into a $300 scope! Open source replacement firmware for the FNIRSI DSO-152 pocket oscilloscope which unlocks major functional improvements including serial over USB, an advanced web interface, and improved calibration/accuracy.
 
+[Simulated Demo](https://lonecrowdesign.github.io/fosscope152/?demo)
+
+[Full tool (requires flashed scope)](https://lonecrowdesign.github.io/fosscope152/)
+
 ![The fosscope web bench with live trace](assets/screenshots/web-hero-basic.png)
 
 _The web bench with a live trace_
