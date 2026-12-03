@@ -2057,11 +2057,11 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-// Every Lab card with a title folds from it, except the trace. The page
-// remembers which are folded.
-const FOLD_KEY = 'fosscope.folded';
-let folded = [];
-try { folded = JSON.parse(localStorage.getItem(FOLD_KEY)) || []; } catch { }
+// Every Lab card with a title folds from it, except the trace. Cards start
+// folded and the page remembers which are open.
+const OPEN_KEY = 'fosscope.unfolded';
+let unfolded = [];
+try { unfolded = JSON.parse(localStorage.getItem(OPEN_KEY)) || []; } catch { }
 document.querySelectorAll('#lab .card').forEach((card) => {
   const h2 = card.querySelector('h2');
   if (!h2) return;
@@ -2069,13 +2069,13 @@ document.querySelectorAll('#lab .card').forEach((card) => {
   const name = h2.textContent;
   head.classList.add('fold');
   head.title = 'Fold or unfold';
-  card.classList.toggle('folded', folded.includes(name));
+  card.classList.toggle('folded', !unfolded.includes(name));
   head.addEventListener('click', (e) => {
     if (e.target.closest('button, select, input, label, .grip')) return;
     const on = card.classList.toggle('folded');
-    folded = folded.filter((n) => n !== name);
-    if (on) folded.push(name);
-    try { localStorage.setItem(FOLD_KEY, JSON.stringify(folded)); } catch { }
+    unfolded = unfolded.filter((n) => n !== name);
+    if (!on) unfolded.push(name);
+    try { localStorage.setItem(OPEN_KEY, JSON.stringify(unfolded)); } catch { }
     sizeCanvases();
   });
 });
