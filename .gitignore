@@ -1,0 +1,5 @@
+firmware/build/
+__pycache__/
+*.kate-swp
+z_*
+.claude

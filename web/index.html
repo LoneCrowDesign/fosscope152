@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fosscope</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<script>
+  window.setSkin = function (s) {
+    if (['basic', 'lc-light', 'lc-dark'].indexOf(s) < 0) s = 'lc-dark';
+    document.documentElement.dataset.skin = s;
+    return s;
+  };
+  try { setSkin(localStorage.getItem('fosscope.skin')); } catch (e) { setSkin(); }
+</script>
+<style>
+  /* Interface colors change with the skin. The --scr-* group and the trace
+     colors after it belong to the black screens, which match the scope's own
+     LCD in every skin, as do the canvas colors drawn in app.js. */
+  :root {
+    --bg: #111316; --panel: #1a1d22; --field: #111316; --line: #2a2f37; --ctl-line: #2a2f37; --text: #d8dde4; --dim: #8a929c;
+    --accent: #00a0a0; --accent-ink: #000; --tab-on: #d8dde4; --tab-on-ink: #000;
+    --run: #50e070; --run-ink: #000; --stop: #ff5050; --stop-ink: #000; --cur1: #ff60ff; --cur2: #50ff50;
+    --hdr-bg: transparent; --hdr-ink: var(--text); --bezel: var(--line);
+    --font-ui: system-ui, sans-serif; --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --radius: 6px; --card-radius: 8px;
+    --scr-text: #d8dde4; --scr-dim: #8a929c;
+    --focus: #00a0a0; --trace: #ffe14d; --cyan: #33e0ff; --red: #ff5050; --green: #50e070;
+    --c1: #ff60ff; --c2: #50ff50; --orange: #ff9600;
+  }
+  /* Lone Crow skins */
+  :root[data-skin^="lc"] {
+    --accent: #E06C3F; --accent-ink: #2A2A2A;
+    --run: #3E8C8A; --run-ink: #FFF8EB; --stop: #C8102E; --stop-ink: #FFF8EB;
+    --font-ui: Rajdhani, system-ui, sans-serif; --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+    --radius: 3px; --card-radius: 6px;
+  }
+  :root[data-skin="lc-light"] {
+    --bg: #D6CCB7; --panel: #E3D9C5; --field: #D6CCB7; --line: #A89E89; --ctl-line: #5E5E5E; --text: #2A2A2A; --dim: #5E5E5E;
+    --tab-on: #2A2A2A; --tab-on-ink: #FFF8EB; --cur1: #A3289A; --cur2: #246024;
+    --hdr-bg: #E3D9C5; --hdr-ink: #2A2A2A; --bezel: #2A2A2A;
+    --strip: #2A2A2A; --strip-ink: #FFF8EB; --strip-dim: #A6A6A6; --readout: #2A2A2A;
+  }
+  :root[data-skin="lc-dark"] {
+    --bg: #1A1918; --panel: #242322; --field: #1A1918; --line: #3D3A37; --ctl-line: #77716A; --text: #FFF8EB; --dim: #B3AA9C;
+    --tab-on: #E06C3F; --tab-on-ink: #2A2A2A;
+    --hdr-bg: #242322; --hdr-ink: #FFF8EB; --bezel: #3D3A37;
+    --strip: #3D3A37; --strip-ink: #FFF8EB; --strip-dim: #B3AA9C; --readout: #121110;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 var(--font-ui); }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; background: var(--hdr-bg); color: var(--hdr-ink); }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; letter-spacing: .5px; text-transform: uppercase; }
+  button, select { background: var(--panel); color: var(--text); border: 1px solid var(--ctl-line); border-radius: var(--radius); padding: 6px 10px; font: inherit; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--dim); }
+  button:disabled { opacity: .4; cursor: default; }
+  button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .tabs { display: flex; gap: 4px; }
+  .tabs button.active { background: var(--tab-on); color: var(--tab-on-ink); border-color: var(--tab-on); }
+  #conn { color: var(--dim); font-size: 13px; }
+  [data-skin^="lc"] #conn { color: var(--hdr-ink); }
+  main { padding: 16px 16px 0; }
+  .hidden { display: none !important; }
+  .mono { font-family: var(--font-mono); }
+
+  /* Live */
+  #live { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
+  .screen { background: #000; color: var(--scr-text); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+  #status { display: flex; gap: 4px; height: 22px; align-items: center; font-size: 13px; margin-bottom: 6px; white-space: nowrap; overflow: hidden; }
+  #status span { padding: 1px 5px; border-radius: 3px; }
+  #status .f { background: var(--focus); color: #fff; }
+  #status .e { background: #fff; color: #000; }
+  #liveCanvas { display: block; width: 100%; max-width: 760px; image-rendering: pixelated; }
+  #measLine { margin-top: 6px; height: 20px; font-size: 13px; white-space: pre; overflow: hidden; }
+  .pad { display: grid; grid-template-columns: repeat(3, 64px); gap: 8px; justify-content: center; }
+  .pad button { height: 48px; font-weight: 600; touch-action: none; user-select: none; }
+  .pad .gap { visibility: hidden; }
+  .padwrap { display: flex; flex-direction: column; gap: 16px; }
+  .hint { color: var(--dim); font-size: 12px; max-width: 220px; }
+
+  /* Lab */
+  #lab { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; }
+  @media (max-width: 1000px) { #lab { grid-template-columns: minmax(0, 1fr); } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--card-radius); padding: 12px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--dim); margin: 0 0 8px; font-weight: 600; }
+  input.num { background: var(--field); color: var(--text); border: 1px solid var(--ctl-line); border-radius: var(--radius); padding: 6px; font: inherit; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+  canvas.plot { display: block; width: 100%; background: #000; border-radius: 6px; cursor: crosshair; }
+  #mainPlot { height: clamp(240px, 44vh, 420px); }
+  #fftPlot, #trendPlot, #sweepPlot, #distPlot { height: 220px; }
+  #histBar { height: 30px; margin-top: 8px; cursor: pointer; }
+  #histInfo { font-size: 12px; color: var(--dim); }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  td, th { padding: 3px 4px; text-align: right; white-space: nowrap; }
+  th { color: var(--dim); font-weight: 500; }
+  td:first-child, th:first-child { text-align: left; }
+  #readout { font-size: 13px; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; }
+  #readout dt { color: var(--dim); }
+  #readout dt.c1 { color: var(--cur1); }
+  #readout dt.c2 { color: var(--cur2); }
+  #readout dd { margin: 0; text-align: right; }
+  .slots button { display: block; width: 100%; text-align: left; margin-bottom: 4px; font-size: 13px; }
+  .left { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .ctl { display: grid; grid-template-columns: 88px 1fr; gap: 6px 8px; align-items: center; font-size: 13px; }
+  .ctl > label { color: var(--dim); }
+  .ctl select, .ctl input[type=text] { width: 100%; }
+  .ctl input[type=text] { background: var(--field); color: var(--text); border: 1px solid var(--ctl-line); border-radius: var(--radius); padding: 6px; font: inherit; min-width: 0; }
+  .stepper { display: grid; grid-template-columns: 34px 1fr 34px; gap: 4px; }
+  .stepper button { padding: 6px 0; }
+  .ctl .sep { grid-column: 1 / -1; border-top: 1px solid var(--line); margin: 4px 0; }
+  #cMsg { margin-top: 8px; min-height: 16px; }
+  #scopeCard.off .ctl, #genCard.off .ctl, #maskCtl.off { opacity: .4; pointer-events: none; }
+  button.run { background: var(--run); color: var(--run-ink); border-color: var(--run); }
+  button.stop { background: var(--stop); color: var(--stop-ink); border-color: var(--stop); }
+  .right { display: flex; flex-direction: column; gap: 16px; }
+  .fold { cursor: pointer; user-select: none; }
+  .fold h2::before, h2.fold::before { content: ''; display: inline-block; width: 0; height: 0; margin: 0 7px 1px 1px;
+    border-left: 5px solid currentColor; border-top: 4px solid transparent; border-bottom: 4px solid transparent;
+    transform: rotate(90deg); transition: transform .12s; }
+  .card.folded .fold h2::before, .card.folded h2.fold::before { transform: none; }
+  .card.folded > :not(.fold) { display: none !important; }
+  .card.folded .fold { margin-bottom: 0 !important; }
+  .card.folded > h2.fold { margin: 0; }
+  h2.fold { display: flex; align-items: center; }
+  .grip { margin-left: auto; flex: none; box-sizing: content-box; width: 14px; height: 10px; padding: 5px 6px; color: var(--dim); cursor: grab; touch-action: none;
+    background: linear-gradient(currentColor 0 0) top / 100% 2px no-repeat content-box, linear-gradient(currentColor 0 0) center / 100% 2px no-repeat content-box,
+      linear-gradient(currentColor 0 0) bottom / 100% 2px no-repeat content-box; }
+  .grip:hover { color: var(--text); }
+  .card.dragging { outline: 1px dashed var(--dim); opacity: .85; }
+  .card.dragging .grip { cursor: grabbing; }
+  footer { flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; height: 40px; color: var(--dim); font-size: 12px; letter-spacing: .4px; }
+  .logo { width: 22px; height: 22px; background: var(--dim); -webkit-mask: url(lonecrow.png) center / contain no-repeat; mask: url(lonecrow.png) center / contain no-repeat; }
+  /* Wide screens keep the Lab in the window. Each column scrolls by itself,
+     and the trace card stays at the top of its column. */
+  @media (min-width: 1001px) {
+    html, body { height: 100%; }
+    body { display: flex; flex-direction: column; }
+    main { flex: 1; min-height: 0; overflow: auto; }
+    #lab { height: 100%; }
+    #lab .left, #lab .right { overflow-y: auto; min-height: 0; overscroll-behavior: contain;
+      scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+    #lab .right { padding-right: 4px; }
+    #lab .left > .card:first-child { position: sticky; top: 0; z-index: 1; box-shadow: 0 8px 12px -4px var(--bg); }
+  }
+  #nosupport { padding: 24px; color: var(--stop); }
+
+  [data-skin^="lc"] body { font-size: 15px; font-weight: 500; }
+  [data-skin^="lc"] button, [data-skin^="lc"] select { font-weight: 600; }
+  [data-skin^="lc"] input[type=checkbox] { accent-color: var(--accent); }
+
+  [data-skin^="lc"] header { padding: 0 16px 0 0; min-height: 50px; border-bottom: 2px solid var(--strip); }
+  [data-skin^="lc"] header h1 { align-self: stretch; display: flex; align-items: center; margin: 0 18px 0 0; padding: 0 24px 0 18px;
+    position: relative; isolation: isolate; color: #FFF8EB; font: 700 22px/1 Oxanium, system-ui, sans-serif; letter-spacing: .06em; }
+  [data-skin^="lc"] header h1::before { content: ''; position: absolute; inset: 0 0 0 -30px; z-index: -1; background: #E06C3F; transform: skewX(-20deg); }
+  [data-skin^="lc"] header button, [data-skin^="lc"] header select { border-color: var(--strip); }
+
+  [data-skin^="lc"] .card { border-top-right-radius: 12px; corner-shape: round bevel round round; }
+  [data-skin^="lc"] .card h2, [data-skin^="lc"] .card.folded > h2.fold { margin: -12px -12px 10px; padding: 7px 12px 6px; background: var(--strip); color: var(--strip-ink);
+    font: 600 13px/1.2 "Chakra Petch", system-ui, sans-serif; letter-spacing: .14em; border-radius: calc(var(--card-radius) - 1px) 11px 0 0; corner-shape: round bevel round round; }
+  [data-skin^="lc"] .card.folded > h2.fold { margin-bottom: -12px !important; border-radius: calc(var(--card-radius) - 1px) 11px calc(var(--card-radius) - 1px) calc(var(--card-radius) - 1px); }
+  [data-skin^="lc"] .card h2::before { border-left-color: var(--accent) !important; }
+  [data-skin^="lc"] .card h2 .grip { color: var(--strip-dim); }
+  [data-skin^="lc"] .card h2 .grip:hover { color: var(--strip-ink); }
+
+  [data-skin^="lc"] .ctl input[type=text], [data-skin^="lc"] input.num { background: var(--readout); color: #E8A33D; border-color: var(--readout);
+    font-family: "IBM Plex Mono", ui-monospace, monospace; box-shadow: inset 0 2px 3px rgba(0, 0, 0, .45); }
+  [data-skin^="lc"] .ctl input[type=text]::placeholder, [data-skin^="lc"] input.num::placeholder { color: #8A6A3A; }
+
+  [data-skin^="lc"] button { box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .16); }
+  [data-skin^="lc"] button:active:not(:disabled) { box-shadow: inset 0 1px 2px rgba(0, 0, 0, .25); transform: translateY(1px); }
+  [data-skin^="lc"] button.on { background: var(--panel); color: var(--text); border-color: var(--ctl-line); }
+  [data-skin^="lc"] button.on::before { content: ''; display: inline-block; width: 7px; height: 7px; margin: 0 7px 1px 0; border-radius: 50%;
+    background: #E06C3F; }
+
+  [data-skin^="lc"] .crt { position: relative; border-radius: 4px; box-shadow: 0 0 0 4px var(--bezel); }
+  [data-skin^="lc"] .crt canvas.plot { border-radius: 4px; }
+  [data-skin^="lc"] .crt::after, [data-skin^="lc"] .screen::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    background: repeating-linear-gradient(rgba(0, 0, 0, 0) 0 2px, rgba(0, 0, 0, .2) 2px 3px); }
+  [data-skin^="lc"] .screen { position: relative; border: 6px solid var(--bezel); border-top-right-radius: 16px; corner-shape: round bevel round round; }
+
+  [data-skin^="lc"] footer .maker { font: 700 12px/1 Oxanium, system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--text); }
+  [data-skin^="lc"] .logo { background: var(--text); }
+</style>
+</head>
+<body>
+<header>
+  <h1>fosscope</h1>
+  <button id="connect">Connect</button>
+  <span id="conn">Not connected</span>
+  <span style="flex:1"></span>
+  <select id="skin" title="Skin"><option value="basic">Basic</option><option value="lc-light">Lone Crow Light</option><option value="lc-dark">Lone Crow Dark</option></select>
+  <div class="tabs"><button data-tab="lab" class="active">Lab</button><button data-tab="live">Live</button></div>
+</header>
+<div id="nosupport" class="hidden">This browser has no Web Serial. Open the page in Chrome, Chromium or Edge.</div>
+<main>
+  <section id="live" class="hidden">
+    <div class="screen">
+      <div id="status" class="mono"></div>
+      <canvas id="liveCanvas" width="760" height="507"></canvas>
+      <div id="measLine" class="mono"></div>
+    </div>
+    <div class="padwrap">
+      <div class="pad">
+        <span class="gap"></span><button data-key="up">UP</button><span class="gap"></span>
+        <button data-key="left">LEFT</button><button data-key="ok">OK</button><button data-key="right">RIGHT</button>
+        <span class="gap"></span><button data-key="down">DOWN</button><span class="gap"></span>
+      </div>
+      <div class="pad">
+        <button data-key="mode">MODE</button><button data-key="auto">AUTO</button><button data-key="run">RUN</button>
+      </div>
+      <div class="hint">Keys work as on the scope, held or tapped. Arrows, Enter for OK, M, A and Space for MODE, AUTO and RUN. Hold MODE for the settings page.</div>
+    </div>
+  </section>
+
+  <section id="lab">
+    <div class="left">
+      <div class="card">
+        <div class="row">
+          <select id="source">
+            <option value="live">Live stream</option>
+            <option value="deep">Deep capture</option>
+            <option value="slot">Saved waveform</option>
+          </select>
+          <select id="average">
+            <option value="1">No averaging</option><option value="4">Average 4</option>
+            <option value="16">Average 16</option><option value="64">Average 64</option>
+          </select>
+          <button id="persist">Persistence</button>
+          <span style="flex:1"></span>
+          <button id="runBtn" title="Run or stop the scope">Run</button>
+          <button id="singleBtn" title="Arm one triggered capture">Single</button>
+          <button id="autoBtn" title="The scope's AUTO">Auto</button>
+          <button id="fit">Fit</button>
+          <button id="match">Match scope</button>
+        </div>
+        <div class="crt"><canvas id="mainPlot" class="plot"></canvas></div>
+        <canvas id="histBar" class="plot"></canvas>
+        <div class="row" style="margin:8px 0 0">
+          <button id="flagPrev" title="Previous flagged frame">&lt; Flag</button>
+          <button id="histPrev" title="Previous frame, Left arrow">&lt;</button>
+          <button id="histNext" title="Next frame, Right arrow">&gt;</button>
+          <button id="flagNext" title="Next flagged frame">Flag &gt;</button>
+          <button id="histLive" class="on" title="Follow the newest frame, End">Live</button>
+          <span id="histInfo" class="mono"></span>
+        </div>
+        <div class="row" style="margin:8px 0 0">
+          <span class="hint" style="max-width:none">Drag the dashed cursors. Drag elsewhere to pan. The wheel zooms volts, and a sideways scroll or Shift and the wheel zooms time.</span>
+          <span style="flex:1"></span>
+          <button id="saveCsv">Frame CSV</button>
+          <button id="savePng">PNG</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Spectrum</h2>
+        <div class="row">
+          <select id="fftAvg" title="Average the power of this many frames">
+            <option value="1">No averaging</option><option value="4">Average 4</option>
+            <option value="16" selected>Average 16</option><option value="64">Average 64</option>
+          </select>
+          <button id="fftPersist">Persistence</button>
+          <button id="fftHold" title="Keep the highest level seen in each bin">Max hold</button>
+        </div>
+        <div class="crt"><canvas id="fftPlot" class="plot"></canvas></div>
+        <div id="fftInfo" class="mono" style="margin-top:6px;font-size:13px"></div>
+      </div>
+      <div class="card">
+        <h2>Trend</h2>
+        <div class="row">
+          <select id="trendMeas"></select>
+          <select id="trendBin" title="Each point of the line is the mean of the frames in this interval">
+            <option value="0">Mean per pixel</option><option value="0.25" selected>Mean over 250 ms</option>
+            <option value="1">Mean over 1 s</option><option value="10">Mean over 10 s</option><option value="60">Mean over 1 min</option>
+          </select>
+          <label class="hint" title="Shade from the lowest to the highest frame in each interval"><input type="checkbox" id="trendRange" checked> range</label>
+          <span style="flex:1"></span>
+          <button id="trendFit" title="Show every kept frame at full height">Fit</button>
+          <button id="trendCsv">CSV</button>
+        </div>
+        <div class="crt"><canvas id="trendPlot" class="plot"></canvas></div>
+        <div id="trendInfo" class="hint mono" style="max-width:none;margin-top:6px"></div>
+        <div class="hint" style="max-width:none;margin-top:6px">Click or drag to show a frame. The wheel zooms values, and a sideways scroll or Shift and the wheel zooms time.</div>
+      </div>
+      <div class="card">
+        <h2>Histogram</h2>
+        <div class="row">
+          <select id="distMeas"></select>
+          <select id="distBins">
+            <option value="0" selected>Auto bars</option><option value="10">10 bars</option><option value="20">20 bars</option>
+            <option value="50">50 bars</option><option value="100">100 bars</option>
+          </select>
+        </div>
+        <div class="crt"><canvas id="distPlot" class="plot"></canvas></div>
+        <div id="distInfo" class="hint mono" style="max-width:none;margin-top:6px"></div>
+        <div class="hint" style="max-width:none;margin-top:6px">Counts the frames in the trend's span, so zooming the trend in time picks the stretch. The dashed line is the mean and the white line the frame shown. Hover a bar to read it, and click it to step through its frames.</div>
+      </div>
+      <div class="card">
+        <h2>Frequency response</h2>
+        <div class="row">
+          <span class="hint">from</span><input id="swFrom" class="num" size="5" value="100">
+          <span class="hint">to</span><input id="swTo" class="num" size="5" value="100k">
+          <select id="swPer"><option value="5">5 a decade</option><option value="10" selected>10 a decade</option><option value="20">20 a decade</option></select>
+          <button id="swGo" title="Step the generator and measure the fundamental at each frequency">Run</button>
+          <span style="flex:1"></span>
+          <label class="hint"><input type="checkbox" id="swRel" checked> relative to reference</label>
+          <button id="swRef" disabled title="Keep this sweep as the reference that later sweeps divide by">Set reference</button>
+          <button id="swRefClear">Clear</button>
+          <button id="swCsv">CSV</button>
+        </div>
+        <div class="crt"><canvas id="sweepPlot" class="plot"></canvas></div>
+        <div id="swInfo" class="hint mono" style="max-width:none;margin-top:6px"></div>
+        <div class="hint" style="max-width:none;margin-top:6px">Run steps the CAL square wave and reads the level of its fundamental at each step. Sweep once with the probe on CAL and set that as the reference, then probe the circuit's output and run again, which reads the circuit's own gain. Hover a point to read it. Set V/div so the trace fits the screen.</div>
+      </div>
+    </div>
+    <div class="right">
+      <div class="card off" id="scopeCard">
+        <h2>Scope</h2>
+        <div class="ctl">
+          <label for="cRange">V/div</label><select id="cRange" data-set="range"></select>
+          <label for="cTb">Time/div</label><select id="cTb" data-set="tb"></select>
+          <label for="cDc">Coupling</label><select id="cDc" data-set="dc"><option value="1">DC</option><option value="0">AC</option></select>
+          <label>Position</label>
+          <div class="stepper"><button data-nudge="pos:-5">-</button><input type="text" id="cPos" class="mono" data-set="pos"><button data-nudge="pos:5">+</button></div>
+          <div class="sep"></div>
+          <label for="cTrig">Trigger</label><select id="cTrig" data-set="trig"><option value="0">Edge</option><option value="1">Pulse width</option></select>
+          <label for="cSlope">Slope</label><select id="cSlope" data-set="slope"></select>
+          <label>Level</label>
+          <div class="stepper"><button data-nudge="level:-1">-</button><input type="text" id="cLevel" class="mono" data-set="level"><button data-nudge="level:1">+</button></div>
+          <label for="cMode">Mode</label><select id="cMode" data-set="mode"><option value="0">Auto</option><option value="1">Normal</option><option value="2">Single</option></select>
+          <label for="cPulse" class="pulseRow">Pulse</label><select id="cPulse" class="pulseRow" data-set="pulse"><option value="0">shorter than</option><option value="1">longer than</option></select>
+          <label for="cWidth" class="pulseRow">Width</label><select id="cWidth" class="pulseRow" data-set="width"></select>
+          <label for="cHoldoff">Holdoff</label><select id="cHoldoff" data-set="holdoff"></select>
+          <label for="cNoise">Noise reject</label><select id="cNoise" data-set="noise"><option value="0">off</option><option value="1">on</option></select>
+          <div class="sep"></div>
+          <label for="cProbe">Probe</label><select id="cProbe" data-set="probe"><option value="0">x1</option><option value="1">x10</option></select>
+          <label for="cAxes">Axis labels</label><select id="cAxes" data-set="axes"><option value="1">on</option><option value="0">off</option></select>
+          <label for="cMeas1">Bottom line</label>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px"><select id="cMeas1" data-set="meas1"></select><select id="cMeas2" data-set="meas2"></select><select id="cMeas3" data-set="meas3"></select></div>
+        </div>
+        <div id="cMsg" class="hint" style="max-width:none">Connect, and show the trace screen on the scope.</div>
+      </div>
+      <div class="card off" id="genCard">
+        <h2>Generator</h2>
+        <div class="ctl">
+          <label for="gFreq">Frequency</label>
+          <div class="stepper"><button data-gstep="freq:-1" title="Next 1-2-5 step down">-</button><input type="text" id="gFreq" class="mono" placeholder="1k"><button data-gstep="freq:1" title="Next 1-2-5 step up">+</button></div>
+          <label for="gDuty">Duty, %</label>
+          <div class="stepper"><button data-gstep="duty:-1">-</button><input type="text" id="gDuty" class="mono" placeholder="50"><button data-gstep="duty:1">+</button></div>
+          <label for="gOut">Output</label><button id="gOut">Off</button>
+        </div>
+        <div id="gMsg" class="hint" style="max-width:none;margin-top:8px"></div>
+      </div>
+      <div class="card">
+        <h2>Cursors</h2>
+        <dl id="readout" class="mono"></dl>
+      </div>
+      <div class="card">
+        <h2>Measurements</h2>
+        <div class="row"><label class="hint" title="Measure and take the spectrum between the time cursors only"><input type="checkbox" id="gate"> between cursors</label><span style="flex:1"></span><button id="statsReset">Reset</button></div>
+        <table class="mono"><thead><tr><th></th><th>Now</th><th>Min</th><th>Max</th><th>Mean</th></tr></thead><tbody id="measTable"></tbody></table>
+        <div id="nowNote" class="hint" style="max-width:none;margin-top:6px"></div>
+      </div>
+      <div class="card" id="refCard">
+        <h2>Reference</h2>
+        <div class="row">
+          <button id="refSet" title="Use the trace shown now as the reference">Set from shown</button>
+          <button id="refClear" disabled>Clear</button>
+          <button id="refSave" disabled title="Save the reference and mask to a file">Save</button>
+          <button id="refOpen" title="Open a saved reference">Open</button>
+          <input type="file" id="refFile" accept=".json,application/json" hidden>
+        </div>
+        <div id="refInfo" class="hint" style="max-width:none;margin-bottom:8px">Show a frame, a deep capture or a saved waveform, then Set from shown.</div>
+        <div class="ctl" id="maskCtl">
+          <label for="maskOn">Mask test</label><label class="hint"><input type="checkbox" id="maskOn"> flag frames outside the mask</label>
+          <label for="maskV">± volts</label><input type="text" id="maskV" class="mono" placeholder="200m">
+          <label for="maskT">± time</label><input type="text" id="maskT" class="mono" placeholder="20u">
+          <label for="maskStop">On failure</label><label class="hint"><input type="checkbox" id="maskStop"> stop the scope and show the frame</label>
+        </div>
+        <div class="row" style="margin:8px 0 0"><span id="maskInfo" class="mono" style="font-size:12px"></span><span style="flex:1"></span><button id="maskReset">Reset count</button></div>
+      </div>
+      <div class="card">
+        <h2>History</h2>
+        <div class="row">
+          <span class="hint">Keep the last</span>
+          <select id="histWindow">
+            <option value="60">minute</option><option value="300" selected>5 minutes</option>
+            <option value="600">10 minutes</option><option value="1800">30 minutes</option>
+          </select>
+        </div>
+        <div class="row">
+          <span class="hint">Flag frames where</span>
+          <select id="flagMeas"></select>
+          <select id="flagOp"><option value="&gt;">&gt;</option><option value="&lt;">&lt;</option></select>
+          <input id="flagValue" class="num" size="6" placeholder="1.2k">
+        </div>
+        <div class="row"><label class="hint"><input type="checkbox" id="flagClip" checked> or CLIP shows</label></div>
+        <div class="row"><label class="hint" title="A trigger on any flag rule, or a mask failure, with the frames before it kept"><input type="checkbox" id="flagStop"> stop the scope on the first flagged frame and show it</label></div>
+        <div class="row">
+          <button id="sessionSave" title="Save the kept frames, deep capture and waveform memory to a file">Save session</button>
+          <button id="sessionLoad" title="Open a saved session, with or without the scope">Load session</button>
+          <input type="file" id="sessionFile" accept=".json,application/json" hidden>
+          <button id="histCsv">Export CSV</button><button id="histClear">Clear</button>
+        </div>
+        <div class="hint" style="max-width:none">Click or drag the trend or the bar under the trace to show any kept frame. Left and Right step a frame, Shift for ten, End returns to live. Save session writes the kept frames as the scope sent them, with the deep capture and waveform memory, and Load session brings them back without the scope. Export CSV writes every kept frame as one row of volts with its time, settings and measurements, for other tools.</div>
+      </div>
+      <div class="card">
+        <h2>Deep capture</h2>
+        <div class="row">
+          <select id="deepRate">
+            <option value="857000">857 kS/s</option><option value="500000">500 kS/s</option>
+            <option value="250000" selected>250 kS/s</option><option value="100000">100 kS/s</option>
+            <option value="50000">50 kS/s</option><option value="25000">25 kS/s</option>
+            <option value="10000">10 kS/s</option><option value="5000">5 kS/s</option>
+            <option value="1000">1 kS/s</option>
+          </select>
+          <button id="deepGo">Capture 2048</button>
+        </div>
+        <div id="deepInfo" class="hint" style="max-width:none">2048 samples, about seven screens wide, at the current V/div and coupling. The scope's trace pauses while it runs.</div>
+      </div>
+      <div class="card">
+        <h2>Waveform memory</h2>
+        <div class="row">
+          <button id="slotsRead">Read from scope</button>
+          <button id="slotsSave" disabled title="Save the eight slots to a file">Save</button>
+          <button id="slotsOpen" title="Open a saved file">Open</button>
+          <input type="file" id="slotsFile" accept=".json,application/json" hidden>
+        </div>
+        <div id="slotsFrom" class="hint" style="max-width:none"></div>
+        <div id="slots" class="slots"></div>
+      </div>
+      <div class="hint" style="max-width:none">Drag a card by the three bars in its title to reorder its column. <button id="cardsReset">Reset order</button></div>
+    </div>
+  </section>
+</main>
+<footer><span class="logo" role="img" aria-label="Lone Crow logo"></span><span class="maker">Lone Crow Design</span> © 2026</footer>
+<script>
+  const skinPick = document.getElementById('skin');
+  skinPick.value = document.documentElement.dataset.skin;
+  skinPick.addEventListener('change', () => {
+    try { localStorage.setItem('fosscope.skin', setSkin(skinPick.value)); } catch (e) { }
+  });
+</script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
